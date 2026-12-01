@@ -920,6 +920,7 @@
     if (modeAtStart === 'platform') {
       [1, 101].forEach(start => jobs.push([PLAT_AI_QUERY, start]));
     }
+    if (modeAtStart === 'childfin') jobs.push([CHILD_FUND_QUERY, 1]);   // 정부 우리아이자립펀드
     // 목돈 만들기 축은 상품 목록 화면에서만 받는다 (기사 화면은 절세·장기투자 두 축이면 충분)
     if (modeAtStart === 'saving') {
       [1, 101, 201].forEach(start => jobs.push([PEN_THIRD_QUERY, start]));
@@ -1024,7 +1025,7 @@
   // 검색어가 넓어 'KB금융 소방공무원 지원' 같은 금융사 사회공헌 기사가 다수 섞이는데,
   // 자녀 신호가 없으면 점수가 거의 오르지 않아 자연히 걸러진다.
   // '아이'는 넓게 잡되 아이디어·아이폰 등 무관한 단어는 배제한다.
-  const REL_KID = [/자녀/, /미성년/, /아동/, /어린이/, /손주/, /청소년/, /아이(?!디|돌|폰|패드|맥|워치|템|콘|러니)/];
+  const REL_KID = [/자녀/, /미성년/, /아동/, /어린이/, /손주/, /청소년/, /아이(?!디|돌|폰|패드|맥|워치|템|콘|러니)/, /자립펀드|주니어\s?ISA/];   // 자립펀드: 정부 자녀 펀드 (2026-12-01)
   const REL_FIN = [/통장/, /계좌/, /적금/, /예금/, /펀드/, /신탁/, /보험/, /카드/, /투자/, /주식/, /ETF/, /연금/, /저축/, /증여/, /자산관리/, /자산 관리/, /용돈/, /금융교육/];
   // 파이와 같은 영역(증여·투자·계좌)은 따로 가산해 동점을 가른다. 금융교육은 인접이라 약하게.
   const REL_KID_CORE = [/증여/, /계좌/, /통장/, /투자/, /주식/, /ETF/, /적금/, /자산관리/, /자산 관리/, /저축/];
@@ -1719,6 +1720,10 @@
   // 실측(300건, 2026-09-09): 유효 68% · 노이즈 0. 절세 축과의 겹침 3%로 서로 다른 기사를 본다.
   const PEN_SECOND_QUERY = '장기 투자 상품';
   const PLAT_AI_QUERY = '금융 AI 비서';   // 금융 플랫폼 칩의 AI 축 보조 질의
+  // 자녀 금융 칩의 정책 축 보조 질의 (2026-12-01). 정부 '우리아이자립펀드'(18세 미만 자녀 명의 장기투자,
+  // 정부 매칭·수익 비과세, 2027 하반기 출시 예정)는 파이와 대상·목적이 겹치는데, '자녀 금융' 등 기존 질의
+  // 1,419건 중 1건만 걸렸다. ★ api/news.js NEWS_KEYWORDS에도 있어야 한다
+  const CHILD_FUND_QUERY = '우리아이자립펀드';
   // 목돈 만들기 축 — 적금 챌린지·모으기 서비스처럼 절세/장기투자 질의로는 안 잡히는 건들.
   // '목돈 마련 금융상품'은 청년도약계좌·우리아이자립펀드 같은 정책 기사가 대부분이라
   // 금융사 서비스가 3건밖에 안 나왔다. 실측(2026-09-21) 최근 30일 기준:
@@ -1906,43 +1911,53 @@
     // 라벨이 '절세/장기투자'인데 장기투자 축을 통째로 놓치고 있어 2차 질의도 함께 받는다.
     [1, 101].forEach(start => pull('savenews', PEN_SECOND_QUERY, start));
     pull('platform', PLAT_AI_QUERY, 1);   // AI 축 — 1배치만 (속도 제한 여유)
-    // 17건을 서버에서 한 번에 받는다 (fetchMany). 예전엔 화면에서 3개씩 6번 왕복해 20초 가까이 걸렸다
+    pull('childfin', CHILD_FUND_QUERY, 1); // 정부 '우리아이자립펀드' — 1배치 (2026-12-01)
+    // 18건을 서버에서 한 번에 받는다 (fetchMany). 예전엔 화면에서 3개씩 6번 왕복해 20초 가까이 걸렸다
     const got = await fetchMany(jobs.map(j => [j.kw, j.start]));
     const failed = got.filter(x => !x).length;
-    const out = jobs.map((j, i) => ({ mode: j.mode, items: got[i] || [] }));
-    const byMode = {};
-    out.forEach(({ mode, items }) => {
-      (byMode[mode] = byMode[mode] || []).push(...items);
-    });
     const cut = Date.now() - DIGEST_DAYS * 864e5;
-    // 1) 키워드별 후보를 점수순으로 만든다
+    // 1) 기사를 한 풀로 모은다 — 어느 검색어로 들어왔는지(home)는 동점 처리에만 쓴다
+    const pool = new Map();
+    jobs.forEach((j, i) => (got[i] || []).forEach(item => {
+      const n = cleanItem(item);
+      if (!n.link) return;
+      if (!(n.pubDate instanceof Date) || isNaN(n.pubDate) || n.pubDate < cut) return;
+      const p = pool.get(n.link);
+      if (p) p.homes.add(j.mode); else pool.set(n.link, { n, homes: new Set([j.mode]) });
+    }));
+    // 2) 기사마다 모든 키워드 기준으로 채점해 '가장 점수가 높은' 키워드의 후보로 둔다 (2026-12-01).
+    //    예전엔 찾아온 검색어 기준으로만 채점해, '미성년자 예적금 10조, 주식 7조'(자녀 금융 15점)가
+    //    '자녀 증여' 검색으로 들어와 3점을 받고 묻혔다. 동점이면 찾아온 검색어 쪽에 둔다.
+    //    한화생명 파이는 채점이 아니라 '한화생명 언급' 조건이라 따로 고른다(우선순위 0이라 먼저 가져간다).
+    const SCORED = DIGEST_MODES.filter(m => m.mode !== 'hanwha');
     const cand = {};
-    DIGEST_MODES.forEach(m => {
-      const seen = new Set(), rows = [];
-      (byMode[m.mode] || []).forEach(item => {
-        const n = cleanItem(item);
-        if (!n.link || seen.has(n.link)) return;
+    DIGEST_MODES.forEach(m => { cand[m.mode] = []; });
+    const ageW = n => {
+      // 최신성 가중 — 점수만 보면 30일 창 안의 옛 고득점 기사가 한 달 내내 자리를 지켜
+      // 목록이 매일 거의 같아진다. 오래될수록 점수를 최대 절반까지 깎는다 (2026-09-15)
+      const ageDays = (Date.now() - n.pubDate) / 864e5;
+      return { k: 1 - 0.5 * Math.min(ageDays, DIGEST_DAYS) / DIGEST_DAYS, fresh: ageDays <= 2 };
+    };
+    pool.forEach(({ n, homes }) => {
+      if (isLowRel(n.title)) return;          // 신탁·지역 소식은 모아보기에서 뺀다 (2026-10-14)
+      const { k, fresh } = ageW(n);
+      if (homes.has('hanwha') && (n.title.includes('한화생명') || n.desc.includes('한화생명'))
+          && !isOwnerNews(n.title, 'hanwha', n.desc)) {
+        const sc = relatedScore(n, 'hanwha');
+        if (sc > 0) cand.hanwha.push({ n, s: sc, w: sc * k, fresh });
+      }
+      let best = null;
+      SCORED.forEach(m => {
         if (isOwnerNews(n.title, m.mode, n.desc)) return;
-        if (!(n.pubDate instanceof Date) || isNaN(n.pubDate) || n.pubDate < cut) return;
-        if (m.mode === 'hanwha' && !n.title.includes('한화생명') && !n.desc.includes('한화생명')) return;
-        seen.add(n.link);
-        if (isLowRel(n.title)) return;          // 신탁·지역 소식은 모아보기에서 뺀다 (2026-10-14)
         const sc = relatedScore(n, m.mode);
         // 금융 플랫폼은 문턱을 둔다 — 0점 초과만 보면 운세 이벤트·해킹 사고 기사가 10칸을 채웠다.
-        // 8점으로 낮추면 '알테오젠 투자 유치…플랫폼 다각화'·'신세계 워너브라더스 인수' 같은 비금융 기사가
-        // '투자'+'플랫폼'만으로 들어왔다. 칸이 덜 차더라도 칩의 '연관도 높음'과 같은 10점을 쓴다 (2026-10-07).
-        // 다른 키워드는 후보가 적어(자녀 금융 10건 등) 0점 초과만 본다
+        // 8점으로 낮추면 비금융 기사가 '투자'+'플랫폼'만으로 들어왔다 (2026-10-07)
         if (sc <= 0 || (m.mode === 'platform' && sc < DIGEST_PLAT_MIN)) return;
-        // 최신성 가중 — 점수만 보면 30일 창 안의 옛 고득점 기사가 한 달 내내 자리를 지켜
-        // 목록이 매일 거의 같아진다. 오래될수록 점수를 최대 절반까지 깎는다.
-        // (실측: 5건 중 3건 교체, 1일 전 기사가 상위로 올라옴 — 2026-09-15)
-        const ageDays = (Date.now() - n.pubDate) / 864e5;
-        const w = sc * (1 - 0.5 * Math.min(ageDays, DIGEST_DAYS) / DIGEST_DAYS);
-        rows.push({ n, s: sc, w, fresh: ageDays <= 2 });
+        if (!best || sc > best.s || (sc === best.s && homes.has(m.mode) && !homes.has(best.mode))) best = { mode: m.mode, s: sc };
       });
-      rows.sort((a, b) => b.w - a.w || b.n.pubDate - a.n.pubDate);
-      cand[m.mode] = rows;
+      if (best) cand[best.mode].push({ n, s: best.s, w: best.s * k, fresh });
     });
+    Object.values(cand).forEach(rows => rows.sort((a, b) => b.w - a.w || b.n.pubDate - a.n.pubDate));
     // 2) 우선순위가 높은(좁은) 키워드부터 가져간다. 이미 다른 키워드가 가져간 기사와
     //    같은 사건은 건너뛰고 다음 후보로 채워, 어느 키워드도 빈칸이 생기지 않게 한다.
     // 같은 사건 판별은 목록 화면(assignGroup·pickRelated)과 같은 신호를 쓴다.
@@ -1960,21 +1975,40 @@
     // 0.147~0.149에 몰려 있었다. 0.19로 내려 8쌍을 잡고 오검출은 0.
     // (미술품 자산관리 3건 · 코인 증여 2건 · 추석 용돈 2건 · 한투 미성년 계좌 2건 등)
     const DUP_T = 0.19, DUP_TD = 0.3, DUP_ORG_T = 0.12, DUP_ORG_TOK = 2;
+    // 요약문 신호 (2026-12-01) — 제목만 보면 같은 발표를 못 접는다.
+    //   '[보험 NOW] 한화손보·iM라이프…' / '[금융 이모저모] 신한은행 브레이브런' 제목에 묶인 PLUS 파이 개편 기사가
+    //   한화생명 구간 7칸을 다 채웠고, 같은 3040 자산가 설문 기사가 자녀 증여 3칸을 차지했다.
+    //   ① 수치 사실(53.7% · 100억원 · 18,236명 같은 숫자+단위)이 2개 이상 겹치거나
+    //   ② 따옴표 속 고유명사('PLUS 파이')가 겹치고 수치 1개 이상 겹치거나 ③ 요약문 바이그램 0.3↑
+    const facts = s => new Set((String(s).match(/\d[\d,.]*\s?(%|퍼센트|조\s?원|억\s?원|만\s?원|조|억|만\s?명|명|건|배|년)/g) || [])
+      .map(x => x.replace(/[\s,]/g, '')).filter(x => !/^(\d{1,2}|\d{4})(년|명|건|배)$/.test(x)));   // 연도·작은 수는 흔해서 뺀다
+    const quotes = s => new Set((String(s).match(/[‘'“"]([^’'”"]{3,20})[’'”"]/g) || []).map(q => q.slice(1, -1).replace(/\s+/g, '')));
+    const overlap = (a, b) => { let c = 0; a.forEach(x => { if (b.has(x)) c++; }); return c; };
     const takenLinks = new Set(), takenSigs = [], chosen = {};
     [...DIGEST_MODES].sort((a, b) => a.prio - b.prio).forEach(m => {
       const picked = [];
       for (const r of cand[m.mode] || []) {
         if (picked.length >= DIGEST_PER) break;
         if (takenLinks.has(r.n.link)) continue;
+        const desc = r.n.desc || '';
         const gt = titleBigrams(r.n.title);
-        const gtd = titleBigrams(r.n.title + ' ' + (r.n.desc || '').slice(0, 120));
+        const gtd = titleBigrams(r.n.title + ' ' + desc.slice(0, 120));
+        const gd = titleBigrams(desc.slice(0, 160));
+        const fc = facts(r.n.title + ' ' + desc), qt = quotes(r.n.title + ' ' + desc);
         const sj = leadSubject(r.n.title), og = orgNames(r.n.title), tk = contentTokens(r.n.title);
-        if (takenSigs.some(p => bgJaccard(gt, p.t) >= DUP_T || bgJaccard(gtd, p.td) >= DUP_TD
-                              || (sj.length >= 2 && sj === p.sj)
+        // 내용 신호(같은 발표) — 대표 카드에 '같은 내용 N건'을 단다
+        const sameText = p => bgJaccard(gt, p.t) >= DUP_T || bgJaccard(gtd, p.td) >= DUP_TD
+                              || overlap(fc, p.fc) >= 2
+                              || (overlap(qt, p.qt) >= 1 && overlap(fc, p.fc) >= 1)
+                              || (gd.size >= 8 && bgJaccard(gd, p.gd) >= 0.3);
+        // 같은 회사 신호 — 건너뛰기만 하고 건수는 세지 않는다(다른 사건일 수 있다)
+        const sameFirm = p => (sj.length >= 2 && sj === p.sj)
                               || (shareOrg(og, p.og)
-                                  && (bgJaccard(gt, p.t) >= DUP_ORG_T || shareTokens(tk, p.tk) >= DUP_ORG_TOK))
-        )) continue;
-        takenLinks.add(r.n.link); takenSigs.push({ t: gt, td: gtd, sj, og, tk }); picked.push(r);
+                                  && (bgJaccard(gt, p.t) >= DUP_ORG_T || shareTokens(tk, p.tk) >= DUP_ORG_TOK));
+        const hit = takenSigs.find(sameText);
+        if (hit) { hit.r.dup = (hit.r.dup || 1) + 1; continue; }
+        if (takenSigs.some(sameFirm)) continue;
+        takenLinks.add(r.n.link); takenSigs.push({ r, t: gt, td: gtd, gd, fc, qt, sj, og, tk }); picked.push(r);
       }
       chosen[m.mode] = picked;
     });
@@ -2024,6 +2058,7 @@
             <span class="card-source">[${esc(n.source)}]</span>
             <span class="card-date">${formatDate(n.pubDate)}</span>
             ${r.fresh ? '<span class="new-badge">NEW</span>' : ''}
+            ${!kwLabel && r.dup > 1 ? `<span class="dup-badge">같은 내용 ${r.dup}건</span>` : ''}
           </div>
           <div class="card-title">${esc(n.title)}</div>
           ${n.desc ? `<div class="card-desc">${esc(n.desc.slice(0, 160))}</div>` : ''}`;

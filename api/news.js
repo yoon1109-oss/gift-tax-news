@@ -40,7 +40,7 @@ async function naverSafe(keyword, start, display, sort) {
 const ALLOWED_ORIGIN = /^(https:\/\/wm-monitor\.netlify\.app|https:\/\/gift-tax-news(-[a-z0-9-]+)?\.vercel\.app|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 const NEWS_KEYWORDS = new Set([
   '자녀 증여', '가족 자산관리 금융', '자녀 금융', '금융 플랫폼', '절세 상품', '한화생명 파이 증여',
-  '장기 투자 상품', '금융 AI 비서', '모으기 서비스 은행',
+  '장기 투자 상품', '금융 AI 비서', '모으기 서비스 은행', '우리아이자립펀드',
 ]);
 const clampInt = (v, def, min, max) => {
   const n = parseInt(v, 10);
