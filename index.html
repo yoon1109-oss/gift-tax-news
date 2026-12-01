@@ -656,7 +656,7 @@
   // 가족법인 — 법인을 세워 부동산·여유자금을 옮기는 고액자산가 절세 기사·VIP 강연 (2026-11-17 사용자 제외)
   '가족법인','가족 법인',
   // 파이 관점 정리 (2026-12-01): 집 증여·집값 / 상속 분쟁 / 기업 주식 소각 / 연말정산 카드공제 / 금융사 우수고객 초청 행사
-  '집 증여','집값','전세금','부담부증여','상속소송','주식 소각','카드공제','카드 공제','우수고객','고객 초청',
+  '집 증여','집값','전세금','부담부증여','상속소송','주식 소각','카드공제','카드 공제','우수고객','고객 초청','특강',
   '보이스피싱','메신저피싱','스미싱'];
   // 해외 부호 가족 이야기 — '젠슨 황 부부의 부의 대물림'·'버핏, 세 자녀 사회 환원' (2026-12-01).
   // 머스크는 넣지 않는다 — '트럼프 계좌 타고 머스크까지 참전'은 미국 자녀 계좌 정책 기사다
@@ -1095,7 +1095,7 @@
   const PLAT_SECURITY = /해킹|보안|사기|피싱|유출|침해|랜섬|사이버|탐지/;
   const PLAT_PUBLIC = /정부|공공|행정|국민비서|장관|부처|과기정통부|위원장/;
   const PLAT_CSR = /재단|기부|후원|봉사|사회공헌|캠페인|나눔|장학|상생/;
-  const PLAT_PEOPLE = /선임|신임\s?(대표|행장|사장|CEO)|임명|취임|내정|인사\s?(단행|발령)|승진|이끈다|수장|궤적|차기\s?[A-Za-z가-힣]{0,6}(행장|회장|사장|대표)|[‘'][가-힣]{2,3}(호|號)[’']|[가-힣]{2,3}號/;   // 차기 행장·'○○○호' 출범 (2026-12-01)
+  const PLAT_PEOPLE = /선임|신임\s?(대표|행장|사장|CEO)|임명|취임|내정|인사\s?(단행|발령)|승진|이끈다|수장|궤적|차기\s?[A-Za-z가-힣]{0,6}(행장|회장|사장|대표)|[‘'][가-힣]{2,3}(호|號)[’']|[가-힣]{2,3}號|\d{2}년생/;   // 차기 행장·'72년생 국민은행장' 프로필·'○○○호' 출범 (2026-12-01)
   // '토큰증권'·'증권가'는 회사가 아니다 — ORG_RE가 'OO증권'으로 잡는다
   const platOrg = x => orgNames(String(x || '').replace(/토큰\s?증권|증권가|증권사|은행권/g, ' ')).size > 0;
   // 절세/장기투자 모드(savenews·saving 공용): '연금' 단독 검색은 정치·기금운용 뉴스가
@@ -2039,11 +2039,13 @@
         const tnum = new Set((r.n.title.match(/\d{3,}/g) || []).filter(x => !/^(19|20)\d\d$/.test(x) && !/^[1-9]0+$/.test(x)));
         // 한쪽이 따옴표로 쓴 이름이 다른 쪽 본문에 따옴표 없이 나와도 같은 이름이다 ('PLUS 파이 증여 신청 고객…')
         const nameHit = p => [...p.qt].some(q => txt.includes(q)) || [...qt].some(q => p.txt.includes(q));
+        // 영문이 섞인 이름('PLUS파이')은 그 자체로 고유해 같은 회사 조건 없이 본다 ('보험업계, PLUS 파이 개편…'은 회사명이 없다)
+        const brandHit = p => [...p.qt].some(q => /[A-Za-z]/.test(q) && txt.includes(q)) || [...qt].some(q => /[A-Za-z]/.test(q) && p.txt.includes(q));
         const sameText = p => bgJaccard(gt, p.t) >= DUP_T || bgJaccard(gtd, p.td) >= DUP_TD
                               || overlap(fc, p.fc) >= 2
                               || (overlap(fc, p.fc) >= 1 && shareTokens(tk, p.tk) >= 1 && Math.abs(when - p.when) <= 7 * 864e5)
                               || (overlap(tnum, p.tnum) >= 1 && shareTokens(tk, p.tk) >= 1 && Math.abs(when - p.when) <= 7 * 864e5)
-                              || (nameHit(p) && shareOrg(ogAll, p.ogAll) && Math.abs(when - p.when) <= 3 * 864e5)
+                              || ((brandHit(p) || (nameHit(p) && shareOrg(ogAll, p.ogAll))) && Math.abs(when - p.when) <= 3 * 864e5)
                               || (gd.size >= 8 && bgJaccard(gd, p.gd) >= 0.3);
         // 같은 회사 신호 — 건너뛰기만 하고 건수는 세지 않는다(다른 사건일 수 있다)
         const sameFirm = p => (sj.length >= 2 && sj === p.sj)
