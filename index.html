@@ -892,7 +892,8 @@
         if (!links.has(n.link)) {
           if (currentMode === 'hanwha' && !n.title.includes('한화생명') && !n.desc.includes('한화생명')) return;
           if (isOwnerNews(n.title, null, n.desc)) return;
-          if ((currentMode === 'family' || currentMode === 'platform') && relatedScore(n) <= 0) return;   // platform: 인사·전략·기업뱅킹 기사가 날짜순 목록 위를 채웠다 (2026-12-01)
+          if (currentMode === 'family' && relatedScore(n) <= 0) return;
+          if (currentMode === 'platform' && relatedScore(n) < 5) return;   // 금융 플랫폼 목록은 5점↑ (2026-12-01)
           links.add(n.link);
           if (assignGroup(n)) { n._rank = rankCounter++; allNews.push(n); }
         }
@@ -950,7 +951,8 @@
             if (isOwnerNews(n.title, null, n.desc)) return;
             // 가족 자산 관리는 검색어가 넓어('가족 자산관리 금융') 최신 목록에 운세·카드사 영업정지·
             // PF 약정·전통시장 캠페인이 섞였다. 이 칩만 연관도 0점 이하를 목록에서도 뺀다.
-            if ((currentMode === 'family' || currentMode === 'platform') && relatedScore(n) <= 0) return;
+            if (currentMode === 'family' && relatedScore(n) <= 0) return;
+          if (currentMode === 'platform' && relatedScore(n) < 5) return;   // 금융 플랫폼 목록은 5점↑ (2026-12-01)
             existingLinks.add(n.link);
             if (assignGroup(n)) { n._rank = rankCounter++; allNews.push(n); }
           }
@@ -1089,7 +1091,7 @@
   const PLAT_AI = /AI|인공지능|\bAX\b|에이전트|에이전틱|생성형|LLM|초개인화/;
   const PLAT_MONEY = /금융|결제|송금|대출|투자|자산|보험|카드|예금|적금|뱅킹|핀테크/;
   const PLAT_INTERNAL = /업무|준법|법률|리걸|내부통제|전사|사내|계열사|현업|임직원|직원|인프라|데이터센터|AX\s?혁신|업무협약|MOU|모펀드|펀드\s?결성|출연|\bPE\b|채용|노조|사옥|본사|협업\s?플랫폼|HQ|출자|모험자본|\bVC\b|베트남|인도네시아|인니|캄보디아|미얀마|해외\s?법인|현지/;   // 기업·해외 대상 (2026-12-01)
-  const PLAT_EVENT = /개최|세미나|페스타|페스티벌|축제|핀테크\s?위크|컨퍼런스|콘퍼런스|포럼|시상|수상|공모전|해커톤|박람회|엑스포|설명회|UIS|KBW/;
+  const PLAT_EVENT = /성료|금융\s?교육|보고서\s?발간|간담회|개최|세미나|페스타|페스티벌|축제|핀테크\s?위크|컨퍼런스|콘퍼런스|포럼|시상|수상|공모전|해커톤|박람회|엑스포|설명회|UIS|KBW/;
   // 금융사에 솔루션·데이터를 파는 업체 기사, 가상자산 제휴는 금융사 고객 서비스가 아니다 — 한 단계 내림
   // 운세·퀴즈·룰렛 같은 앱 내 마케팅 이벤트 — 은행명+'플랫폼'+'운영'이 다 들어가 고객 서비스로 잡혔다
   // ('전북은행, JB플랫폼 가을 머니운세 31일까지 운영' 12점 — 2026-10-07 사용자 '연관도 없음')
@@ -1287,7 +1289,9 @@
   const PLAT_PLAN = /경영\s?전략|승부수|총력|청사진|비전|대전환|구상|예고|선언|확정|추진|목표|로드맵|리딩\s?플랫폼/;
   const PLAT_PRODUCT = /발행어음|TDF|ETF|펀드|예금|적금|채권|특판|금리|대출\s?상품/;
   const PLAT_AMC = /[가-힣A-Z]{1,6}(자산)?운용(?!\s?(관리|전략))/;
-  const PLAT_B2B = /기업\s?뱅킹|기업\s?금융|기업\s?고객|법인\s?(고객|뱅킹)/;
+  const PLAT_B2B = /기업\s?뱅킹|기업\s?금융|기업\s?고객|법인\s?(고객|뱅킹)|기업형/;
+  const PLAT_CRYPTO = /코인|가상\s?자산|스테이블|빗썸|업비트|두나무|코인원|블록체인|크립토|디지털\s?자산/;
+  const PLAT_ROUNDUP = /\[[^\]]*(브리핑|이모저모|소식|동향|NOW|풍향계|인사이트)[^\]]*\]|오늘의\s?[^\s]{1,8}\s?소식/;
   function relatedScoreBase(n, mode) {
     const cm = mode || currentMode;
     const t = n.title || '', d = n.desc || '';
@@ -1334,6 +1338,7 @@
     }
     if (cm === 'platform') {
       if (PLAT_CSR.test(t) || PLAT_PEOPLE.test(t)) return 0;
+      if (PLAT_B2B.test(t)) return 0;                    // 기업·법인 고객용 — 감점(−10)으로는 '기업뱅킹 AI에이전트'가 10점에 남았다
       const firmT = PLAT_FIRM.test(t) || platOrg(t), sectorT = PLAT_SECTOR.test(t);
       const custT = PLAT_CUST.test(t);
       let s = 0;
@@ -1348,7 +1353,9 @@
       if (PLAT_AI.test(t) && (firmT || sectorT) && custT) s += 1;   // AI는 금융사 고객 서비스일 때만, 작게
       if (PLAT_INTERNAL.test(t)) s -= 6;                 // 사내 시스템·B2B·펀드 조성
       if (PLAT_EVENT.test(t)) s -= 6;
-      if (PLAT_VENDOR.test(t)) s -= 6;
+      // 주요 금융사·핀테크가 주어면 '공급'·'솔루션'은 자기 서비스 확장이다('토스, 키오스크도 직접 공급' 2점이었다) — 가상자산만 감점
+      if (PLAT_VENDOR.test(t) && (!platMajor(t) || PLAT_CRYPTO.test(t))) s -= 6;
+      if (PLAT_ROUNDUP.test(t)) s -= 10;                 // [더밸류 브리핑]·[금융 이모저모] 같은 묶음 기사
       if (PLAT_PROMO.test(t)) s -= 10;
       if (PLAT_SECURITY.test(t)) s -= 8;
       if (PLAT_PUBLIC.test(t)) s -= 4;
@@ -1356,10 +1363,9 @@
       const shipped = PLAT_NEWSVC.test(t), tech = PLAT_TECH.test(t);
       if (shipped && (firmT || sectorT)) s += 3;         // 실제로 나온 서비스·기능
       if (tech) s += 2;                                  // 핀테크 기술 어휘
-      if (PLAT_PLAN.test(t) && !/출시|선보|선봬|오픈|도입|탑재|론칭/.test(t)) s -= 5;   // 계획·전략만
+      if (PLAT_PLAN.test(t) && !/출시|선보|선봬|오픈|도입|탑재|론칭/.test(t)) s -= 8;   // 계획·전략만 (−5로는 농협 '혁신 선언' 10점)
       if (PLAT_PRODUCT.test(t) && !tech) s -= 6;         // 금융상품 자체
       if (PLAT_AMC.test(t)) s -= 6;                      // 자산운용사
-      if (PLAT_B2B.test(t)) s -= 10;                     // 기업·법인 고객용
       return s;
     }
     if (cm === 'savenews' || cm === 'saving') {
