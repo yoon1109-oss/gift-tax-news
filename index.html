@@ -892,7 +892,7 @@
         if (!links.has(n.link)) {
           if (currentMode === 'hanwha' && !n.title.includes('한화생명') && !n.desc.includes('한화생명')) return;
           if (isOwnerNews(n.title, null, n.desc)) return;
-          if (currentMode === 'family' && relatedScore(n) <= 0) return;
+          if ((currentMode === 'family' || currentMode === 'platform') && relatedScore(n) <= 0) return;   // platform: 인사·전략·기업뱅킹 기사가 날짜순 목록 위를 채웠다 (2026-12-01)
           links.add(n.link);
           if (assignGroup(n)) { n._rank = rankCounter++; allNews.push(n); }
         }
@@ -950,7 +950,7 @@
             if (isOwnerNews(n.title, null, n.desc)) return;
             // 가족 자산 관리는 검색어가 넓어('가족 자산관리 금융') 최신 목록에 운세·카드사 영업정지·
             // PF 약정·전통시장 캠페인이 섞였다. 이 칩만 연관도 0점 이하를 목록에서도 뺀다.
-            if (currentMode === 'family' && relatedScore(n) <= 0) return;
+            if ((currentMode === 'family' || currentMode === 'platform') && relatedScore(n) <= 0) return;
             existingLinks.add(n.link);
             if (assignGroup(n)) { n._rank = rankCounter++; allNews.push(n); }
           }
@@ -1100,7 +1100,7 @@
   const PLAT_SECURITY = /해킹|보안|사기|피싱|유출|침해|랜섬|사이버|탐지/;
   const PLAT_PUBLIC = /정부|공공|행정|국민비서|장관|부처|과기정통부|위원장/;
   const PLAT_CSR = /재단|기부|후원|봉사|사회공헌|캠페인|나눔|장학|상생/;
-  const PLAT_PEOPLE = /선임|신임\s?(대표|행장|사장|CEO)|임명|취임|내정|인사\s?(단행|발령)|승진|이끈다|수장|궤적|차기\s?[A-Za-z가-힣]{0,6}(행장|회장|사장|대표)|[‘'][가-힣]{2,3}(호|號)[’']|[가-힣]{2,3}號|\d{2}년생/;   // 차기 행장·'72년생 국민은행장' 프로필·'○○○호' 출범 (2026-12-01)
+  const PLAT_PEOPLE = /선임|신임\s?(대표|행장|사장|CEO)|임명|취임|내정|인사\s?(단행|발령)|승진|이끈다|수장|궤적|차기\s?[A-Za-z가-힣]{0,6}(행장|회장|사장|대표)|[‘'][가-힣]{2,3}(호|號)[’']|[가-힣]{2,3}號|\d{2}년생|CEO\s?인사|인사\s?태풍|세대\s?교체|부행장|행장\s?추천/;   // 차기 행장·'72년생 국민은행장' 프로필·'○○○호' 출범 (2026-12-01)
   // '토큰증권'·'증권가'는 회사가 아니다 — ORG_RE가 'OO증권'으로 잡는다
   const platOrg = x => orgNames(String(x || '').replace(/토큰\s?증권|증권가|증권사|은행권/g, ' ')).size > 0;
   // 절세/장기투자 모드(savenews·saving 공용): '연금' 단독 검색은 정치·기금운용 뉴스가
