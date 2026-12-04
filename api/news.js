@@ -88,5 +88,8 @@ export default async function handler(req, res) {
 
   if (!NEWS_KEYWORDS.has(String(keyword))) { reject('keyword not allowed'); return; }
   const data = await naver(String(keyword), clampInt(req.query.start, 1, 1, 1000), display, sort);
+  // 네이버 속도 제한 응답(items 없음)이 200으로 3분+10분 캐시돼 칩 하나가 통째로 '불러오지 못했습니다'로
+  // 굳은 적이 있다 (2026-12-04) — 묶음 경로처럼 실패는 짧게만 캐시한다
+  if (!data.items) res.setHeader('Cache-Control', 'public, s-maxage=10');
   res.status(200).json(data);
 }
