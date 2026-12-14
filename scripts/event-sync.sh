@@ -12,7 +12,8 @@
 #   ./scripts/event-sync.sh verify          배포된 API에 오늘 확인일이 반영됐는지 확인
 set -euo pipefail
 
-REPO="$HOME/gift-tax-news"
+# 저장소 위치가 바뀌어도 동작하도록 스크립트 위치에서 찾는다 (2026-12-14, 옛 ~/gift-tax-news 고정 경로로 실패)
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # 회사망에서 *.vercel.app이 막혀 Netlify 앞문 주소로 확인한다 (2026-10-07). 내용은 같은 Vercel에서 온다
 API="https://wm-monitor.netlify.app/api/events"
 cd "$REPO"
